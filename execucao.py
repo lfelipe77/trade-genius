@@ -12,6 +12,11 @@ Roda sozinho no GitHub Actions (a cada 15 minutos). A cada rodada, para BTC e ET
        - rapida30: velas de 30 min, rompimento de 48h com filtro de tendência,
          sentimento (Medo e Ganância) e metade do tamanho (robos_auxiliares.py).
          PERDEU no backtest (backtest_30min.py): experimento só no paper.
+       - queda: fica VENDIDA (short, lucra na queda) quando o preço quebra o
+         fundo em tendência de baixa (backtest_queda.py). A Alpaca NÃO deixa
+         short em cripto, então este short é SIMULADO só no caderno
+         (estado.json): nenhuma ordem vai para a corretora. O Robô de Risco
+         confere com risco.checar_short_simulado (mesmas regras de 1%).
      Sem promessa de lucro: um só ciclo de cripto no backtest.
   3. Se o preço cair até o stop da estratégia, ela vende a parte dela.
   4. TODA ordem passa pelo Robô de Risco (risco.py). Vetou = não envia.
@@ -32,7 +37,8 @@ from pathlib import Path
 import alpaca
 import robos_auxiliares
 import sinais
-from risco import Conta, Ordem, checar_ordem, tamanho_maximo
+from risco import (Conta, Ordem, checar_ordem, checar_short_simulado, tamanho_maximo,
+                   tamanho_maximo_short)
 
 PASTA = Path(__file__).parent
 LOGS = PASTA / "logs"
@@ -120,6 +126,8 @@ def rodar(simular: bool = False) -> None:
     estado = migrar(antigo, conta)
     if estado is not antigo:
         salvar_estado(estado)
+    # short simulado "segura" caixa como garantia: as outras não usam esse dinheiro
+    conta.caixa -= garantia_shorts(estado)
     anotar({"tipo": "conta", "patrimonio": conta.patrimonio,
             "patrimonio_inicio_dia": conta.patrimonio_inicio_dia,
             "caixa": conta.caixa, "posicoes": conta.posicoes, "status": bruto.get("status")})
@@ -150,7 +158,80 @@ def rodar(simular: bool = False) -> None:
             rodar_estrategia(estrategia, nosso, simbolo, velas, preco, conta, estado, simular)
 
 
+def garantia_shorts(estado: dict) -> float:
+    return sum(info.get("qtd_virtual", 0.0) * info.get("entrada", 0.0)
+               for e in sinais.SHORT_SIMULADO for info in estado.get(e, {}).values()
+               if isinstance(info, dict))
+
+
+def rodar_short_simulado(estrategia, nosso, dias, preco, conta, estado, simular):
+    """Short SIMULADO: tudo só no caderno (estado.json). Nunca chama a Alpaca."""
+    logica, s = sinais.avaliar(nosso, dias, preco, estrategia)
+    carteira = estado.setdefault(estrategia, {})
+    info = carteira.get(nosso, {})
+    q = info.get("qtd_virtual", 0.0)
+    stop = info.get("stop")
+    if q > 0 and s.quer == "vendido" and s.stop_movel and stop and s.stop_movel < stop:
+        stop = info["stop"] = s.stop_movel  # stop móvel do short: só desce
+        carteira[nosso] = info
+        salvar_estado(estado)
+    anotar({"tipo": "sinal", "estrategia": estrategia, "ativo": nosso, "preco": preco,
+            "logica": logica, "sinal": s.quer, "motivo": s.motivo, "posicao": -q if q else 0.0, "stop": stop})
+
+    if q > 0:  # está vendido: recompra no stop ou quando o sinal sai
+        if stop and preco >= stop:
+            motivo = "stop atingido"
+        elif s.quer != "vendido":
+            motivo = f"{logica}: {s.motivo}"
+        else:
+            return
+        registro = {"estrategia": estrategia, "ativo": nosso, "lado": "recompra (fecha short)",
+                    "quantidade": q, "preco": preco, "stop": stop, "por_que": motivo,
+                    "risco_disse": "fechar short diminui o risco"}
+        if simular:
+            anotar({"tipo": "simulada", **registro})
+            return
+        entrada = info.get("entrada", preco)
+        ganho = q * (entrada - preco) - q * (entrada + preco) * TAXA_ALPACA
+        anotar({"tipo": "short_simulado", **registro, "ganho": round(ganho, 2)})
+        anotar_placar(estado, estrategia, ganho)
+        carteira[nosso] = {"logica": logica, "id_sinal": info.get("id_sinal")}
+        conta.caixa += q * entrada
+        salvar_estado(estado)
+        return
+
+    if not (s.quer == "vendido" and s.pode_comprar
+            and (s.id_sinal is None or info.get("id_sinal") != s.id_sinal)):
+        return
+    if not (s.stop and s.stop > preco):
+        anotar({"tipo": "pulou", "estrategia": estrategia, "ativo": nosso, "motivo": "stop inválido"})
+        return
+    q = arredondar_baixo(tamanho_maximo_short(preco, s.stop, conta) * 0.98)
+    if q * preco < MIN_DOLAR:
+        anotar({"tipo": "pulou", "estrategia": estrategia, "ativo": nosso,
+                "motivo": "tamanho pequeno demais"})
+        return
+    ordem = Ordem(nosso, "short", q, preco, stop=s.stop)
+    decisao = checar_short_simulado(ordem, conta)
+    registro = {"estrategia": estrategia, "ativo": nosso, "lado": "short (vende a descoberto)",
+                "quantidade": q, "preco": preco, "stop": s.stop, "por_que": f"{logica}: {s.motivo}",
+                "risco_disse": decisao.motivo}
+    if not decisao.aprovada:
+        anotar({"tipo": "veto", **registro})
+        return
+    if simular:
+        anotar({"tipo": "simulada", **registro})
+        return
+    anotar({"tipo": "short_simulado", **registro})
+    carteira[nosso] = {"qtd_virtual": q, "entrada": preco, "stop": s.stop,
+                       "logica": logica, "id_sinal": s.id_sinal}
+    conta.caixa -= q * preco
+    salvar_estado(estado)
+
+
 def rodar_estrategia(estrategia, nosso, simbolo, dias, preco, conta, estado, simular):
+    if estrategia in sinais.SHORT_SIMULADO:
+        return rodar_short_simulado(estrategia, nosso, dias, preco, conta, estado, simular)
     logica, s = sinais.avaliar(nosso, dias, preco, estrategia)
     carteira = estado.setdefault(estrategia, {})
     info = carteira.get(nosso, {})

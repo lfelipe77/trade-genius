@@ -16,7 +16,15 @@ Regras (valores em risco_config.json):
      esta compra puder passar do limite caso dê errado, a compra é vetada.
      Vendas que fecham posição continuam liberadas (elas diminuem o risco).
   6. Sem alavancagem: compra não pode custar mais que o dinheiro em caixa.
-     Sem venda a descoberto: só vende o que tem.
+     Sem venda a descoberto: só vende o que tem. (Continua valendo para
+     TODA ordem real: checar_ordem nunca aprova short.)
+
+SHORT SIMULADO (2026-11-30, aprovado pelo Felipe ao fazer merge do PR):
+  checar_short_simulado() confere a estratégia "queda", que fica vendida só
+  no CADERNO (estado.json), sem ordem na corretora (a Alpaca não deixa short
+  em cripto). Mesmas regras: botão de parar, ativo permitido, stop
+  obrigatório (ACIMA do preço), 1% da conta por trade, limite diário, e o
+  tamanho do short não pode passar do caixa (sem alavancagem).
 
 Uso:
     from risco import Ordem, Conta, checar_ordem
@@ -130,6 +138,63 @@ def checar_ordem(ordem: Ordem, conta: Conta, config: dict | None = None,
 
     return Decisao(True, f"APROVADA: risco ${risco:,.2f} (máx ${limite_trade:,.2f}), "
                          f"perda de hoje ${perda_hoje:,.2f} (limite ${limite_dia:,.2f}).")
+
+
+def checar_short_simulado(ordem: Ordem, conta: Conta, config: dict | None = None,
+                          pasta: Path = PASTA) -> Decisao:
+    """Aprova ou veta ABRIR um short SIMULADO (só no caderno, nunca na corretora).
+
+    ordem.lado deve ser "short". Fechar o short simulado não precisa de
+    aprovação (diminui o risco), igual a uma venda que fecha posição.
+    """
+    cfg = config if config is not None else carregar_config()
+    if parar_ligado(cfg, pasta):
+        return Decisao(False, "VETO: botão de parar ligado. Nenhuma ordem passa.")
+    if ordem.ativo not in cfg["ativos_permitidos"]:
+        return Decisao(False, f"VETO: ativo {ordem.ativo} não está na lista permitida.")
+    if ordem.lado != "short":
+        return Decisao(False, f"VETO: lado '{ordem.lado}' inválido para short simulado.")
+    if not (ordem.quantidade > 0 and ordem.preco > 0):
+        return Decisao(False, "VETO: quantidade e preço precisam ser maiores que zero.")
+    if not (conta.patrimonio > 0 and conta.patrimonio_inicio_dia > 0):
+        return Decisao(False, "VETO: dados da conta inválidos (patrimônio zero ou negativo).")
+    if ordem.stop is None:
+        return Decisao(False, "VETO: short sem stop. Sem stop não dá para medir o risco.")
+    if not ordem.stop > ordem.preco:
+        return Decisao(False, "VETO: stop do short precisa estar ACIMA do preço.")
+    custo = cfg["custo_por_operacao"]
+    valor = ordem.quantidade * ordem.preco
+    if valor * (1 + custo) > conta.caixa:
+        return Decisao(False, f"VETO: short de ${valor:,.2f} (+custos) é maior que o caixa "
+                              f"${conta.caixa:,.2f}. Sem alavancagem.")
+    risco = ordem.quantidade * (ordem.stop - ordem.preco) \
+        + valor * custo + ordem.quantidade * ordem.stop * custo
+    limite_trade = conta.patrimonio * cfg["risco_max_por_trade"]
+    if risco > limite_trade:
+        return Decisao(False, f"VETO: risco de ${risco:,.2f} passa do máximo por trade "
+                              f"${limite_trade:,.2f} ({cfg['risco_max_por_trade']:.0%} da conta).")
+    perda_hoje = max(0.0, conta.patrimonio_inicio_dia - conta.patrimonio)
+    limite_dia = conta.patrimonio_inicio_dia * cfg["perda_max_diaria"]
+    if perda_hoje >= limite_dia:
+        return Decisao(False, f"VETO: perda de hoje ${perda_hoje:,.2f} já bateu o limite diário "
+                              f"${limite_dia:,.2f}. Só fechar posições até amanhã.")
+    if perda_hoje + risco > limite_dia:
+        return Decisao(False, f"VETO: se este short der errado, a perda do dia chega a "
+                              f"${perda_hoje + risco:,.2f}, acima do limite ${limite_dia:,.2f}.")
+    return Decisao(True, f"APROVADA (short SIMULADO): risco ${risco:,.2f} (máx ${limite_trade:,.2f}), "
+                         f"perda de hoje ${perda_hoje:,.2f} (limite ${limite_dia:,.2f}).")
+
+
+def tamanho_maximo_short(preco: float, stop: float, conta: Conta, config: dict | None = None) -> float:
+    """Maior short simulado que passa na regra de 1% (stop ACIMA do preço)."""
+    cfg = config if config is not None else carregar_config()
+    custo = cfg["custo_por_operacao"]
+    risco_por_unidade = (stop - preco) + preco * custo + stop * custo
+    if stop <= preco or risco_por_unidade <= 0:
+        return 0.0
+    por_risco = conta.patrimonio * cfg["risco_max_por_trade"] / risco_por_unidade
+    por_caixa = conta.caixa / (preco * (1 + custo))
+    return max(0.0, min(por_risco, por_caixa))
 
 
 def tamanho_maximo(preco: float, stop: float, conta: Conta, config: dict | None = None) -> float:

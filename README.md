@@ -78,6 +78,11 @@ Roda sozinho no **GitHub Actions**, a cada 15 minutos, na conta **PAPER** da Alp
      BTC: N=20, M=10. ETH: N=40, M=20. Stop = entrada − 2×ATR. Poucas operações: pode ter sido sorte.
    - **media**: comprado enquanto fecha acima da média de 50 dias; vende quando fecha abaixo. Stop móvel
      (começa em entrada − 2×ATR e sobe com o preço, nunca desce). Opera mais vezes (ver `backtest_momento.py`).
+   - **queda** (short, lucra na queda): fica **vendida** quando o dia fecha abaixo da mínima de N dias em
+     tendência de baixa; recompra quando fecha acima da máxima de M dias ou no stop (entrada + 2×ATR, que desce
+     com o preço). **A Alpaca não deixa short em cripto: este short é SIMULADO só em `estado.json`**, sem ordem
+     na corretora. O Robô de Risco confere com `checar_short_simulado` (1% por trade, limite diário, parar).
+     Ver `backtest_queda.py`.
 2. Só entra no dia do rompimento (não compra atrasado) e não recompra o mesmo sinal.
 3. **Toda ordem passa pelo Robô de Risco.** Vetou = não envia.
 4. `relatorio.py` escreve `relatorios/AAAA-MM-DD.md` (patrimônio, ordens, vetos).
@@ -129,6 +134,23 @@ A (recuo) perdeu dinheiro sem o filtro de Medo e Ganância. Detalhes: `python ba
 
 **Cuidado:** o lucro do rompimento veio de 1 a 2 operações grandes (alta de 2024). Poucas operações e um só ciclo de cripto: pode ser sorte.
 Passado não garante futuro.
+
+## Lucrar na queda (backtest): short
+
+`backtest_queda.py` testa ficar **vendido** em BTC/ETH (mesmo teste honesto: walk-forward, teste 2024-01 a
+2026-11, custo 0,15% por lado **+ aluguel do short 0,02% por dia**, stop k×ATR acima da entrada).
+
+| 2024-01 a 2026-11 | Operações | Retorno (100% vendido) | Sem as 2 melhores | Combinações que lucraram | Na conta (regra 1%) |
+|---|---|---|---|---|---|
+| BTC quebra de fundo | 9 | +3% | -18% | 17% | +2,6% |
+| BTC abaixo da média | 30 | -25% | -41% | 0% | +1,1% |
+| ETH quebra de fundo | 23 | +19% | -13% | 86% | +6,9% |
+| ETH abaixo da média | 23 | +20% | -19% | 71% | +4,1% |
+| Ficar em caixa | 0 | 0% | | | 0% |
+
+BTC subiu +37% no período, então vender BTC quase não deu nada. ETH caiu -28%, então vender ETH ganhou.
+Tirando as 2 melhores operações, **todas ficaram negativas**: o lucro dependeu de poucas quedas grandes.
+Escolhida para o paper: **quebra de fundo** (a única positiva nos dois). Sem promessa de lucro.
 
 ## Tendência e momento (backtest): estratégias que operam mais
 

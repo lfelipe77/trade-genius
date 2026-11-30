@@ -237,9 +237,59 @@ def rompimento30(velas, preco, n=96, m=12, k=2.0, tendencia=200):
                  f"rompeu a máxima de {horas}h em alta" + ("" if fresco else " (sinal antigo, não entra atrasado)"))
 
 
+# ------------------------------------------------------------ lógica 6 (SHORT SIMULADO)
+def quebra_fundo(dias, preco, n=20, m=10, f=200, k=2.0):
+    """Quebra de fundo, VENDIDO (lucra na queda). backtest_queda.py, estratégia SR.
+
+    ENTRA vendido quando o dia fecha abaixo da mínima dos n dias anteriores E
+    abaixo da média de f dias (tendência de baixa). SAI (recompra) quando um dia
+    fecha acima da máxima dos m dias anteriores, ou no stop. O stop fica ACIMA:
+    entrada + k x ATR(14), e DESCE junto com o menor fechamento (nunca sobe).
+
+    A Alpaca NÃO deixa vender cripto a descoberto: este short é SIMULADO só
+    no caderno (estado.json). Nenhuma ordem vai para a corretora.
+    Backtest (2024-01 a 2026-11, custo 0,15%/lado + aluguel 0,02%/dia, 1% de
+    risco): BTC +2,6% e ETH +6,9% na conta, mas tirando as 2 melhores
+    operações ficou NEGATIVO nos dois. Um só ciclo. Sem promessa de lucro.
+
+    Repassa o histórico dia a dia (igual ao backtest), sem olhar o futuro.
+    quer = "vendido" ou "caixa"; stop_movel = stop atual (que só desce).
+    """
+    inicio = max(f, n, m, 15)
+    if len(dias) <= inicio:
+        return Sinal("caixa", False, None, None, "poucos dados")
+    fech = [d["c"] for d in dias]
+    dentro, stop, fundo, entrada_i = False, 0.0, 0.0, None
+    for i in range(inicio, len(dias)):
+        d = dias[i]
+        if dentro:
+            if d["h"] >= stop:
+                dentro = False
+                continue  # não volta a vender no mesmo dia do stop
+            if d["c"] > max(x["h"] for x in dias[i - m:i]):
+                dentro = False
+                continue
+            fundo = min(fundo, d["c"])
+            stop = min(stop, fundo + k * atr(dias[:i + 1]))
+            continue
+        tendencia = d["c"] < media(fech[i - f + 1:i + 1]) if f else True
+        if d["c"] < min(x["l"] for x in dias[i - n:i]) and tendencia:
+            dentro, entrada_i, fundo = True, i, d["c"]
+            stop = d["c"] + k * atr(dias[:i + 1])
+    if not dentro:
+        return Sinal("caixa", False, None, None,
+                     f"sem quebra de fundo (precisa fechar abaixo da mínima de {n} dias"
+                     + (f" e da média de {f})" if f else ")"))
+    fresco = entrada_i == len(dias) - 1
+    return Sinal("vendido", fresco, round(preco + k * atr(dias), 2), dias[entrada_i].get("t", str(entrada_i)),
+                 f"quebrou a mínima de {n} dias em tendência de baixa"
+                 + ("" if fresco else " (sinal antigo, não entra atrasado)"),
+                 stop_movel=round(stop, 2))
+
+
 # ------------------------------------------------------------ escolha
 LOGICAS = {"medias": medias, "rompimento": rompimento, "recuo": recuo, "acima_media": acima_media,
-           "rompimento30": rompimento30}
+           "rompimento30": rompimento30, "quebra_fundo": quebra_fundo}
 
 # ESTRATÉGIAS que rodam EM PARALELO na mesma conta paper. Cada uma tem a sua
 # "carteira" (estado.json guarda quanto cada uma comprou), para comparar.
@@ -262,7 +312,15 @@ ESTRATEGIAS = {
         "BTC-USD": ("rompimento30", {"n": 96, "m": 12, "k": 2.0}),
         "ETH-USD": ("rompimento30", {"n": 96, "m": 6, "k": 2.0}),
     },
+    # queda: VENDIDO (short) quando quebra o fundo em tendência de baixa.
+    # SIMULADO só no caderno: a Alpaca não deixa short em cripto (backtest_queda.py).
+    "queda": {
+        "BTC-USD": ("quebra_fundo", {"n": 20, "m": 10, "f": 200, "k": 2.0}),
+        "ETH-USD": ("quebra_fundo", {"n": 10, "m": 5, "f": 50, "k": 2.0}),
+    },
 }
+# Estratégias VENDIDAS (short) simuladas só no caderno, sem ordem na Alpaca.
+SHORT_SIMULADO = {"queda"}
 # Estratégias que usam velas menores que 1 dia (o resto usa velas diárias).
 VELAS = {"rapida30": "30Min"}
 USAR = ESTRATEGIAS["rompimento"]  # compatibilidade com código antigo

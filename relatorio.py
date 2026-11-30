@@ -30,6 +30,7 @@ def gerar(dia: str, conta_atual: dict | None = None) -> str:
     ordens = [e for e in eventos if e["tipo"] == "ordem"]
     vetos = [e for e in eventos if e["tipo"] == "veto"]
     erros = [e for e in eventos if e["tipo"] == "erro"]
+    shorts = [e for e in eventos if e["tipo"] == "short_simulado"]
     sinais = {}
     for e in eventos:
         if e["tipo"] == "sinal":
@@ -49,7 +50,8 @@ def gerar(dia: str, conta_atual: dict | None = None) -> str:
 
     L = [f"# Relatório do dia {dia}", "",
          "> Dinheiro de **mentira** (paper). Estratégias em paralelo, cada uma com a sua carteira:",
-         "> rompimento e média de 50 dias. Backtest bom não é garantia. Nada aqui é promessa de lucro.", ""]
+         "> rompimento, média de 50 dias, rápida 30 min e queda (short SIMULADO só no caderno:",
+         "> a Alpaca não deixa short em cripto). Backtest bom não é garantia. Nada aqui é promessa de lucro.", ""]
     if patrimonio is not None:
         dia_pct = (patrimonio / inicio - 1) * 100 if inicio else 0
         tot_pct = (patrimonio / CAPITAL_INICIAL - 1) * 100
@@ -63,7 +65,8 @@ def gerar(dia: str, conta_atual: dict | None = None) -> str:
     L += ["## 📈 Sinais (última checagem)", ""]
     if sinais:
         for (est, a), e in sinais.items():
-            sig = {"comprado": "🟢 comprado", "caixa": "⚪ caixa"}.get(e["sinal"], "❔ sem dados")
+            sig = {"comprado": "🟢 comprado", "caixa": "⚪ caixa",
+                   "vendido": "🔴 vendido (simulado)"}.get(e["sinal"], "❔ sem dados")
             L.append(f"- **{est}** {a}: preço {dinheiro(e['preco'])}, sinal {sig}, posição {e['posicao']}"
                      + f" ({e['motivo']})")
     else:
@@ -79,6 +82,10 @@ def gerar(dia: str, conta_atual: dict | None = None) -> str:
         for a, info in estado.get(est, {}).items():
             q = info.get("qtd", 0.0) if isinstance(info, dict) else 0.0
             ult = sinais.get((est, a))
+            qv = info.get("qtd_virtual", 0.0) if isinstance(info, dict) else 0.0
+            if qv > 0 and ult and info.get("entrada"):
+                aberto += qv * (info["entrada"] - ult["preco"])  # short: ganha se o preço cai
+                partes.append(a.split("-")[0] + " vendido")
             if q > 0 and ult and info.get("compra"):
                 aberto += q * (ult["preco"] - info["compra"])
                 partes.append(a.split("-")[0])
@@ -95,6 +102,13 @@ def gerar(dia: str, conta_atual: dict | None = None) -> str:
           f"{e['quantidade']} {e['ativo']} a ~{dinheiro(e['preco'])} ({e['por_que']})"
           for e in ordens] or ["- Nenhuma."]
     L.append("")
+    if shorts:
+        L += [f"## 🔴 Short SIMULADO, só no caderno ({len(shorts)})", ""]
+        L += [f"- {e['hora'][11:16]} UTC: [{e.get('estrategia', '')}] {e['lado']} {e['quantidade']} "
+              f"{e['ativo']} a ~{dinheiro(e['preco'])} ({e['por_que']})"
+              + (f", resultado {dinheiro(e['ganho'])}" if "ganho" in e else "")
+              for e in shorts]
+        L.append("")
     L += [f"## 🛑 Vetos do Robô de Risco ({len(vetos)})", ""]
     L += [f"- {e['hora'][11:16]} UTC: [{e.get('estrategia', '')}] {e['lado']} {e['ativo']}: {e['risco_disse']}"
           for e in vetos] \
