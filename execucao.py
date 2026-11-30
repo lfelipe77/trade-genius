@@ -1,7 +1,7 @@
 """Fase 4: Robô de Execução (PAPER, dinheiro de mentira).
 
 Roda sozinho no GitHub Actions (a cada 15 minutos). A cada rodada, para BTC e ETH:
-  1. Pega as velas diárias na Alpaca.
+  1. Pega as velas diárias na Alpaca (e as de 30 min, para a estratégia rápida).
   2. Pergunta a CADA estratégia (sinais.ESTRATEGIAS) o que fazer. Elas rodam
      em PARALELO na mesma conta, cada uma com a sua "carteira" em estado.json
      (quanto ela comprou, preço, stop, resultado), para comparar:
@@ -9,6 +9,9 @@ Roda sozinho no GitHub Actions (a cada 15 minutos). A cada rodada, para BTC e ET
          fecha abaixo da mínima de M dias = vende.
        - media: comprado enquanto fecha acima da média de 50 dias, com stop
          móvel (sobe com o preço). Opera mais vezes.
+       - rapida30: velas de 30 min, rompimento de 48h com filtro de tendência,
+         sentimento (Medo e Ganância) e metade do tamanho (robos_auxiliares.py).
+         PERDEU no backtest (backtest_30min.py): experimento só no paper.
      Sem promessa de lucro: um só ciclo de cripto no backtest.
   3. Se o preço cair até o stop da estratégia, ela vende a parte dela.
   4. TODA ordem passa pelo Robô de Risco (risco.py). Vetou = não envia.
@@ -27,6 +30,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import alpaca
+import robos_auxiliares
 import sinais
 from risco import Conta, Ordem, checar_ordem, tamanho_maximo
 
@@ -37,6 +41,7 @@ ATIVOS = {"BTC-USD": "BTC/USD", "ETH-USD": "ETH/USD"}  # nosso nome -> nome Alpa
 DIAS_HISTORICO = 400  # velas diárias pedidas (precisa de 200+ para a média)
 MIN_DOLAR = 10.0  # ordens menores que isso não valem a pena
 TAXA_ALPACA = 0.0025  # taxa aproximada da Alpaca em cripto, por lado (só para o placar)
+HORAS_VELAS_CURTAS = 168  # 7 dias de velas de 30 min (precisa de 200+ velas)
 
 
 def agora() -> datetime:
@@ -127,8 +132,22 @@ def rodar(simular: bool = False) -> None:
         preco = float(barras[-1]["c"])
         dias = [{"t": b["t"][:10], "o": float(b["o"]), "h": float(b["h"]),
                  "l": float(b["l"]), "c": float(b["c"])} for b in barras[:-1]]  # só dias completos
+        curtas = {}  # velas menores que 1 dia (ex.: 30 min), pedidas só se alguma estratégia usa
         for estrategia in sinais.ESTRATEGIAS:
-            rodar_estrategia(estrategia, nosso, simbolo, dias, preco, conta, estado, simular)
+            tf = sinais.VELAS.get(estrategia)
+            if tf is None:
+                velas = dias
+            else:
+                if tf not in curtas:
+                    try:
+                        b = alpaca.barras(simbolo, tf, HORAS_VELAS_CURTAS)
+                    except alpaca.ErroAlpaca as e:
+                        anotar({"tipo": "erro", "ativo": nosso, "motivo": f"velas {tf}: {e}"})
+                        b = []
+                    curtas[tf] = [{"t": x["t"], "o": float(x["o"]), "h": float(x["h"]),
+                                   "l": float(x["l"]), "c": float(x["c"])} for x in b[:-1]]  # só velas completas
+                velas = curtas[tf]
+            rodar_estrategia(estrategia, nosso, simbolo, velas, preco, conta, estado, simular)
 
 
 def rodar_estrategia(estrategia, nosso, simbolo, dias, preco, conta, estado, simular):
@@ -155,7 +174,12 @@ def rodar_estrategia(estrategia, nosso, simbolo, dias, preco, conta, estado, sim
         if not (s.stop and 0 < s.stop < preco):
             anotar({"tipo": "pulou", "estrategia": estrategia, "ativo": nosso, "motivo": "stop inválido"})
             return
-        q = arredondar_baixo(tamanho_maximo(preco, s.stop, conta) * 0.98)  # folga p/ preço mexer
+        ok, por_que = robos_auxiliares.sentimento_deixa_comprar(estrategia)
+        if not ok:
+            anotar({"tipo": "pulou", "estrategia": estrategia, "ativo": nosso, "motivo": por_que})
+            return
+        fracao = robos_auxiliares.fracao_tamanho(estrategia)  # robô de tamanho
+        q = arredondar_baixo(tamanho_maximo(preco, s.stop, conta) * 0.98 * fracao)  # folga p/ preço mexer
         if q * preco < MIN_DOLAR:
             anotar({"tipo": "pulou", "estrategia": estrategia, "ativo": nosso,
                     "motivo": "tamanho pequeno demais"})

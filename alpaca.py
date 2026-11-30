@@ -79,6 +79,22 @@ def fechar_posicao(simbolo: str) -> dict:
     return _pedir("DELETE", f"{PAPER}/positions/{urllib.parse.quote(simbolo.replace('/', ''))}")
 
 
+def barras(simbolo: str, timeframe: str = "30Min", horas: int = 168) -> list:
+    """Velas de qualquer tamanho (ex.: '30Min') das últimas `horas`, mais antiga primeiro."""
+    from datetime import datetime, timedelta, timezone
+    inicio = (datetime.now(timezone.utc) - timedelta(hours=horas)).strftime("%Y-%m-%dT%H:%M:00Z")
+    out, token = [], None
+    while True:
+        q = {"symbols": simbolo, "timeframe": timeframe, "start": inicio, "limit": 1000}
+        if token:
+            q["page_token"] = token
+        r = _pedir("GET", f"{DADOS}/bars?{urllib.parse.urlencode(q)}")
+        out += r.get("bars", {}).get(simbolo, [])
+        token = r.get("next_page_token")
+        if not token:
+            return out
+
+
 def barras_diarias(simbolo: str, dias: int = 260) -> list:
     """Fechamentos diários (UTC) do mais antigo para o mais novo."""
     from datetime import datetime, timedelta, timezone

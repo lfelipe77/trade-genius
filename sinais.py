@@ -185,8 +185,61 @@ def recuo(dias, preco, t=100, x=20, k=2.0, saida=65, max_dias=15):
                  + ("" if fresco else " (sinal antigo, não entra atrasado)"))
 
 
+# ------------------------------------------------------------ lógica 5 (velas de 30 min)
+def ema_serie(xs, n):
+    a, out, e = 2 / (n + 1), [], None
+    for x in xs:
+        e = x if e is None else e + a * (x - e)
+        out.append(e)
+    return out
+
+
+def rompimento30(velas, preco, n=96, m=12, k=2.0, tendencia=200):
+    """Rompimento RÁPIDO em velas de 30 min (backtest_30min.py, "rompimento30 +tendência").
+
+    ENTRA quando a vela de 30 min fecha acima da máxima das n velas anteriores
+    (96 velas = 48 horas) E o robô de tendência deixa (preço acima da média
+    exponencial de 200 velas, ~4 dias). SAI quando fecha abaixo da mínima das
+    m velas anteriores, ou no stop (entrada - k x ATR de 14 velas).
+
+    AVISO HONESTO: no backtest (60 dias, mercado caindo ~30%) TODAS as
+    estratégias de 30 min PERDERAM dinheiro depois das taxas; esta foi a que
+    perdeu MENOS (BTC -3,7%, ETH -1,6% no teste, contra -20% de comprar e
+    segurar). Roda só no PAPER, como experimento, com metade do risco.
+
+    Repassa as velas uma a uma (igual ao backtest), sem olhar o futuro.
+    """
+    inicio = max(n, m, tendencia, 15)
+    if len(velas) <= inicio:
+        return Sinal("caixa", False, None, None, "poucos dados (velas de 30 min)")
+    fech = [v["c"] for v in velas]
+    tend = ema_serie(fech, tendencia)
+    dentro, stop, entrada_i = False, 0.0, None
+    for i in range(inicio, len(velas)):
+        v = velas[i]
+        if dentro:
+            if v["l"] <= stop:
+                dentro = False
+                continue
+            if v["c"] < min(x["l"] for x in velas[i - m:i]):
+                dentro = False
+            continue
+        if v["c"] > max(x["h"] for x in velas[i - n:i]) and v["c"] > tend[i]:
+            dentro, entrada_i = True, i
+            stop = v["c"] - k * atr(velas[:i + 1])
+    horas = n // 2
+    if not dentro:
+        lado = "acima" if fech[-1] > tend[-1] else "abaixo"
+        return Sinal("caixa", False, None, None,
+                     f"sem rompimento de {horas}h (preço {lado} da tendência de ~4 dias)")
+    fresco = entrada_i == len(velas) - 1
+    return Sinal("comprado", fresco, round(preco - k * atr(velas), 2), velas[entrada_i].get("t", str(entrada_i)),
+                 f"rompeu a máxima de {horas}h em alta" + ("" if fresco else " (sinal antigo, não entra atrasado)"))
+
+
 # ------------------------------------------------------------ escolha
-LOGICAS = {"medias": medias, "rompimento": rompimento, "recuo": recuo, "acima_media": acima_media}
+LOGICAS = {"medias": medias, "rompimento": rompimento, "recuo": recuo, "acima_media": acima_media,
+           "rompimento30": rompimento30}
 
 # ESTRATÉGIAS que rodam EM PARALELO na mesma conta paper. Cada uma tem a sua
 # "carteira" (estado.json guarda quanto cada uma comprou), para comparar.
@@ -203,7 +256,15 @@ ESTRATEGIAS = {
         "BTC-USD": ("acima_media", {"n": 50, "k": 2.0}),
         "ETH-USD": ("acima_media", {"n": 50, "k": 2.0}),
     },
+    # rápida: velas de 30 min. PERDEU menos que as outras rápidas, mas PERDEU
+    # no backtest (backtest_30min.py). Experimento no paper, metade do risco.
+    "rapida30": {
+        "BTC-USD": ("rompimento30", {"n": 96, "m": 12, "k": 2.0}),
+        "ETH-USD": ("rompimento30", {"n": 96, "m": 6, "k": 2.0}),
+    },
 }
+# Estratégias que usam velas menores que 1 dia (o resto usa velas diárias).
+VELAS = {"rapida30": "30Min"}
 USAR = ESTRATEGIAS["rompimento"]  # compatibilidade com código antigo
 
 
