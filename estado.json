@@ -27,7 +27,7 @@
     "BTC-USD": {
       "qtd_virtual": 0.135814,
       "entrada": 53052.4955,
-      "stop": 60012.6,
+      "stop": 59714.42,
       "logica": "quebra_fundo",
       "id_sinal": "2026-12-03"
     }
