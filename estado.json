@@ -27,9 +27,16 @@
     "BTC-USD": {
       "qtd_virtual": 0.135814,
       "entrada": 53052.4955,
-      "stop": 59714.42,
+      "stop": 53369.75,
       "logica": "quebra_fundo",
       "id_sinal": "2026-12-03"
+    },
+    "ETH-USD": {
+      "qtd_virtual": 4.126716,
+      "entrada": 1402.8685,
+      "stop": 1632.96,
+      "logica": "quebra_fundo",
+      "id_sinal": "2026-12-04"
     }
   }
 }
