@@ -24,13 +24,15 @@
       "resultado_usd": -483.7,
       "operacoes": 1,
       "acertos": 0
+    },
+    "queda": {
+      "resultado_usd": 275.42,
+      "operacoes": 1,
+      "acertos": 1
     }
   },
   "queda": {
     "BTC-USD": {
-      "qtd_virtual": 0.135814,
-      "entrada": 53052.4955,
-      "stop": 50752.99,
       "logica": "quebra_fundo",
       "id_sinal": "2026-12-03"
     },
