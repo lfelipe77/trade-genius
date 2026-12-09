@@ -12,8 +12,11 @@
   "media": {},
   "rapida30": {
     "BTC-USD": {
+      "qtd": 0.508577661,
+      "stop": 47823.5,
+      "compra": 48628.71,
       "logica": "rompimento30",
-      "id_sinal": "2026-12-01T09:00:00Z"
+      "id_sinal": "2026-12-09T10:00:00Z"
     }
   },
   "placar": {
