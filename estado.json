@@ -36,7 +36,7 @@
     "ETH-USD": {
       "qtd_virtual": 4.126716,
       "entrada": 1402.8685,
-      "stop": 1554.98,
+      "stop": 1550.78,
       "logica": "quebra_fundo",
       "id_sinal": "2026-12-04"
     }
