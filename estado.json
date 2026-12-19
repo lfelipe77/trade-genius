@@ -23,8 +23,8 @@
       "acertos": 1
     },
     "queda": {
-      "resultado_usd": 275.42,
-      "operacoes": 1,
+      "resultado_usd": -421.95,
+      "operacoes": 2,
       "acertos": 1
     }
   },
@@ -34,9 +34,6 @@
       "id_sinal": "2026-12-03"
     },
     "ETH-USD": {
-      "qtd_virtual": 4.126716,
-      "entrada": 1402.8685,
-      "stop": 1543.28,
       "logica": "quebra_fundo",
       "id_sinal": "2026-12-04"
     }
