@@ -9,7 +9,15 @@
       "id_sinal": null
     }
   },
-  "media": {},
+  "media": {
+    "ETH-USD": {
+      "qtd": 5.955174729,
+      "stop": 1439.12,
+      "compra": 1598.063,
+      "logica": "acima_media",
+      "id_sinal": "2026-12-31"
+    }
+  },
   "rapida30": {
     "BTC-USD": {
       "logica": "rompimento30",
