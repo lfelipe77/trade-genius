@@ -11,9 +11,6 @@
   },
   "media": {
     "ETH-USD": {
-      "qtd": 5.955174729,
-      "stop": 1439.12,
-      "compra": 1598.063,
       "logica": "acima_media",
       "id_sinal": "2026-12-31"
     }
@@ -34,6 +31,11 @@
       "resultado_usd": -421.95,
       "operacoes": 2,
       "acertos": 1
+    },
+    "media": {
+      "resultado_usd": -349.13,
+      "operacoes": 1,
+      "acertos": 0
     }
   },
   "queda": {
